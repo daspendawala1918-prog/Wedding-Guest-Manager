@@ -1195,3 +1195,4 @@ export const DEMO_GUESTS = [
   "notes": "Das family name \u2014 decide later"
  }
 ];
+export const DEMO_STAYS = [{ name: 'Sarovar', kind: 'Hotel', sort: 1, active: true }, { name: 'Other', kind: 'Hotel', sort: 2, active: true }];

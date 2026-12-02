@@ -36,11 +36,14 @@ A small web app for the family to manage the guest list together: groups and sub
 2. Leave the build command empty and set the publish directory to `.`. This is already set in `netlify.toml`.
 3. Click **Deploy**. Every push to `main` redeploys automatically.
 
+## Database updates
+Run each file in `supabase/` once, in order: `schema.sql`, `passcode.sql`, then `2_grid_events_hotels.sql`. The last one adds the per-event invited ticks and the hotels list.
+
 ## Using it
 - **Home:** totals, stays, gifts, a per-group table and event counts. Only **Active** entries count.
-- **Guests:** search, filter, add and edit guests, and download a CSV.
+- **Guests (sheet):** a spreadsheet with filters and sorting. Tap a cell to quick-edit it, tap a name for the full form, tick rows to bulk-edit them (for example, set Hotel = Sarovar), and pick which columns show. Cards view is still available.
 - **Review:** decide the items left over from merging the Saravni and Manav lists. You can keep, remove, hold, or merge an item into another guest, and confirm or split likely matches.
-- **More:** stays, invitations, gifts, groups and subgroups, and family members (admins only).
+- **More:** stays, invitations, gifts, groups and subgroups, the hotels list, and Light / Dark / Auto appearance.
 
 ## Rules the app follows
 - One row is one invitee, household, or deliberately combined group.

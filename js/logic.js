@@ -5,10 +5,10 @@ export const GUEST_TYPES = ['Local', 'Hotel', 'Home guest', 'Outstation without 
 export const INVITATION = ['Pending', 'Hand delivered', 'Digital sent', 'Couriered'];
 export const STATUSES = ['Active', 'To review', 'On hold', 'Removed'];
 export const EVENTS = [
-  ['ev_home', 'Home functions'],
-  ['ev_sangeet', 'Sangeet 9 Feb'],
-  ['ev_wedding', 'Wedding 10 Feb'],
-  ['ev_reception', 'Reception'],
+  ['ev_home', 'Home functions', 'inv_home'],
+  ['ev_sangeet', 'Sangeet 9 Feb', 'inv_sangeet'],
+  ['ev_wedding', 'Wedding 10 Feb', 'inv_wedding'],
+  ['ev_reception', 'Reception', 'inv_reception'],
 ];
 
 const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
@@ -75,6 +75,8 @@ export function summarise(guests) {
     giftPlanned: 0, giftGiven: 0, giftPending: 0, invitationPending: 0,
     toReview: 0, onHold: 0, withChecks: 0,
     events: Object.fromEntries(EVENTS.map(([k]) => [k, 0])),
+    eventInvited: Object.fromEntries(EVENTS.map(([k]) => [k, 0])),
+    eventEntries: Object.fromEntries(EVENTS.map(([k]) => [k, 0])),
   };
   for (const g of guests) {
     if (g.status === 'To review') s.toReview++;
@@ -100,6 +102,7 @@ export function summarise(guests) {
     s.confirmed += confirmedPeople(g);
     if (g.rsvp !== 'Do not invite' && g.invitation_status === 'Pending') s.invitationPending++;
     if (!declined(g)) for (const [k] of EVENTS) s.events[k] += num(g[k]) ?? 0;
+    for (const [k, , inv] of EVENTS) if (g[inv]) { s.eventEntries[k]++; s.eventInvited[k] += effectiveInvited(g); }
   }
   return s;
 }
@@ -162,6 +165,18 @@ export function sortGuests(list, mode, groupOrder = new Map()) {
     invitation: (a, b) => (a.invitation_status === 'Pending' ? 0 : 1) - (b.invitation_status === 'Pending' ? 0 : 1) || g(a) - g(b) || byName(a, b),
     updated: (a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')) || byName(a, b),
     group: (a, b) => g(a) - g(b) || String(a.subgroup || '').localeCompare(String(b.subgroup || '')) || byName(a, b),
-  }[mode] || byName;
-  return [...list].sort(cmp);
+  }[mode];
+  if (!cmp && String(mode).startsWith('col:')) {
+    const [, key, dir] = mode.split(':');
+    const sign = dir === 'desc' ? -1 : 1;
+    const val = (x) => x[key];
+    return [...list].sort((a, b) => {
+      const va = val(a), vb = val(b);
+      const ea = va === null || va === undefined || va === '', eb = vb === null || vb === undefined || vb === '';
+      if (ea || eb) return ea === eb ? byName(a, b) : ea ? 1 : -1;   // blanks always last
+      const c = typeof va === 'number' || typeof va === 'boolean' ? Number(va) - Number(vb) : String(va).localeCompare(String(vb), 'en', { sensitivity: 'base', numeric: true });
+      return sign * c || byName(a, b);
+    });
+  }
+  return [...list].sort(cmp || byName);
 }

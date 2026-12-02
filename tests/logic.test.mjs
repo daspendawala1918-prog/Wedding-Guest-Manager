@@ -89,3 +89,20 @@ test('most invited first puts unknown counts last', () => {
   const rows = [{ name: 'A', invited: null }, { name: 'B', invited: 5 }, { name: 'C', invited: 2 }];
   assert.deepEqual(sortGuests(rows, 'invited').map((r) => r.name), ['B', 'C', 'A']);
 });
+
+test('column sort: blanks last both ways, numbers numeric', () => {
+  const rows = [{ name: 'A', invited: 10 }, { name: 'B', invited: null }, { name: 'C', invited: 9 }];
+  assert.deepEqual(sortGuests(rows, 'col:invited:asc').map((r) => r.name), ['C', 'A', 'B']);
+  assert.deepEqual(sortGuests(rows, 'col:invited:desc').map((r) => r.name), ['A', 'C', 'B']);
+});
+test('event invited ticks count invited people separately from expected', () => {
+  const s = summarise([
+    g({ invited: 4, inv_wedding: true, ev_wedding: 3 }),
+    g({ invited: 2, inv_wedding: true }),
+    g({ invited: 5, inv_sangeet: true, rsvp: 'Do not invite' }),
+  ]);
+  assert.equal(s.eventInvited.ev_wedding, 6);
+  assert.equal(s.eventEntries.ev_wedding, 2);
+  assert.equal(s.events.ev_wedding, 3);
+  assert.equal(s.eventInvited.ev_sangeet, 0);
+});

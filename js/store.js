@@ -2,7 +2,7 @@
 //  - SupabaseStore: the real shared database (used when js/config.js is filled in)
 //  - DemoStore: made-up guests kept in this browser only (used when config is empty, or with ?demo)
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
-import { DEMO_GROUPS, DEMO_GUESTS } from './demo-data.js';
+import { DEMO_GROUPS, DEMO_GUESTS, DEMO_STAYS } from './demo-data.js';
 
 const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
@@ -55,9 +55,19 @@ class SupabaseStore {
       guests.push(...page);
       if (page.length < 1000) break;
     }
-    return { groups, guests };
+    let stays = [];
+    try { stays = await this._q(this.sb.from('stays').select('*').order('sort')); } catch { /* table not created yet */ }
+    return { groups, guests, stays };
   }
   async updateGuest(id, patch) { return (await this._q(this.sb.from('guests').update(patch).eq('id', id).select()))[0]; }
+  async updateMany(ids, patch) {
+    const out = [];
+    for (let i = 0; i < ids.length; i += 100) out.push(...await this._q(this.sb.from('guests').update(patch).in('id', ids.slice(i, i + 100)).select()));
+    return out;
+  }
+  async addStay(row) { return (await this._q(this.sb.from('stays').insert(row).select()))[0]; }
+  async updateStay(name, patch) { return (await this._q(this.sb.from('stays').update(patch).eq('name', name).select()))[0]; }
+  async deleteStay(name) { await this._q(this.sb.from('stays').delete().eq('name', name)); }
   async addGuest(row) { return (await this._q(this.sb.from('guests').insert(row).select()))[0]; }
   async history(id) { return this._q(this.sb.from('change_log').select('*').eq('guest_id', id).order('at', { ascending: false }).limit(30)); }
 
@@ -78,10 +88,11 @@ class SupabaseStore {
 class DemoStore {
   constructor() {
     this.demo = true;
-    this.key = 'wgm-demo-v1';
+    this.key = 'wgm-demo-v2';
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(this.key)); } catch { /* storage unavailable */ }
-    this.db = saved || { groups: structuredClone(DEMO_GROUPS), guests: structuredClone(DEMO_GUESTS), log: [], members: [{ email: 'demo@example.com', name: 'Demo user', role: 'admin' }] };
+    this.db = saved || { groups: structuredClone(DEMO_GROUPS), guests: structuredClone(DEMO_GUESTS), stays: structuredClone(DEMO_STAYS), log: [], members: [{ email: 'demo@example.com', name: 'Demo user', role: 'admin' }] };
+    this.db.stays ||= structuredClone(DEMO_STAYS);
   }
   _save() { try { localStorage.setItem(this.key, JSON.stringify(this.db)); } catch { /* ignore */ } }
   _log(guest_id, action, changes) { this.db.log.unshift({ id: Date.now(), at: new Date().toISOString(), by_email: 'demo@example.com', guest_id, action, changes }); }
@@ -91,7 +102,11 @@ class DemoStore {
   async login() {}
   async signOut() { try { localStorage.removeItem(this.key); } catch { /* ignore */ } location.reload(); }
   async me() { return { email: 'demo@example.com', name: 'Demo user', role: 'admin' }; }
-  async loadAll() { return structuredClone({ groups: this.db.groups, guests: this.db.guests }); }
+  async loadAll() { return structuredClone({ groups: this.db.groups, guests: this.db.guests, stays: this.db.stays }); }
+  async updateMany(ids, patch) { const out = []; for (const id of ids) out.push(await this.updateGuest(id, patch)); return out; }
+  async addStay(row) { const st = { kind: 'Hotel', sort: 100, active: true, ...row }; this.db.stays.push(st); this._save(); return st; }
+  async updateStay(name, patch) { const st = this.db.stays.find((x) => x.name === name); Object.assign(st, patch); this._save(); return structuredClone(st); }
+  async deleteStay(name) { this.db.stays = this.db.stays.filter((x) => x.name !== name); this._save(); }
 
   async updateGuest(id, patch) {
     const g = this.db.guests.find((x) => x.id === id);
