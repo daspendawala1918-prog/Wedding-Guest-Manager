@@ -232,8 +232,8 @@ const COLS = [
   { k: 'guest_type', l: 'Stay type', t: 'sel', opts: GUEST_TYPES, blank: true, w: 120 },
   { k: 'stay_name', l: 'Hotel / home', t: 'stay', w: 140 },
   ...EVENTS.flatMap(([ev, label, inv]) => [
-    { k: inv, l: `${EV_SHORT[ev]} ✓`, title: `Invited to ${label}`, t: 'bool', w: 70 },
-    { k: ev, l: `${EV_SHORT[ev]} #`, title: `People attending ${label}`, t: 'int', w: 70 },
+    { k: inv, l: `${EV_SHORT[ev]}: invited`, title: `Invited to ${label} (tick)`, t: 'bool', w: 92 },
+    { k: ev, l: `${EV_SHORT[ev]}: coming`, title: `How many people are coming to ${label}`, t: 'int', w: 92 },
   ]),
   { k: 'gift_planned', l: 'Gift plan', t: 'int', w: 64 },
   { k: 'gift_given', l: 'Gift given', t: 'int', w: 64 },
@@ -674,6 +674,9 @@ async function guestForm(id, params) {
       <p class="muted">ID ${esc(g.id)}${g.updated_by ? ` · last edit ${esc(g.updated_by)}` : ''}</p>
       <div id="hist"></div></details>` : ''}
     <div class="savebar"><button class="btn primary">${isNew ? 'Add guest' : 'Save'}</button></div>
+    ${isNew ? '' : g.status === 'Removed'
+      ? `<div class="dangerzone"><p class="small muted">This entry is removed: it's hidden from lists and totals.</p><button type="button" class="btn" id="g-restore">Restore guest</button> <button type="button" class="btn danger" id="g-delete">Delete permanently</button></div>`
+      : `<div class="dangerzone"><button type="button" class="btn danger" id="g-remove">Remove this guest</button><p class="small muted">Removed guests disappear from the sheet and totals. You can bring them back from the Removed filter.</p></div>`}
   </form>`, { back: '#/guests' });
   const form = document.getElementById('gf');
   form.addEventListener('input', () => form.classList.add('dirty'));
@@ -698,6 +701,15 @@ async function guestForm(id, params) {
     if (form.classList.contains('dirty') && !confirm('Leave without saving this guest?')) e.preventDefault();
   });
   if (location.hash.endsWith('#stay') || params?.get('focus') === 'stay') document.getElementById('stay').scrollIntoView();
+  document.getElementById('g-remove')?.addEventListener('click', () => {
+    if (!confirm(`Remove "${g.name}" from the guest list?`)) return;
+    act(async () => { replaceGuest(await S.store.updateGuest(g.id, { status: 'Removed' })); S.sel.delete(g.id); location.hash = '#/guests'; }, `Removed "${g.name}"`);
+  });
+  document.getElementById('g-restore')?.addEventListener('click', () => act(async () => { replaceGuest(await S.store.updateGuest(g.id, { status: 'Active' })); route(); }, 'Restored'));
+  document.getElementById('g-delete')?.addEventListener('click', () => {
+    if (!confirm(`Delete "${g.name}" permanently? This can't be undone.`)) return;
+    act(async () => { await S.store.deleteGuest(g.id); S.guests = S.guests.filter((x) => x.id !== g.id); refreshDerived(); location.hash = '#/guests'; }, 'Deleted');
+  });
   document.getElementById('usephone')?.addEventListener('click', () => { form.mobile.value = g.source_phone; form.classList.add('dirty'); });
   form.onsubmit = (e) => {
     e.preventDefault();

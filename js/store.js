@@ -69,6 +69,7 @@ class SupabaseStore {
   async updateStay(name, patch) { return (await this._q(this.sb.from('stays').update(patch).eq('name', name).select()))[0]; }
   async deleteStay(name) { await this._q(this.sb.from('stays').delete().eq('name', name)); }
   async addGuest(row) { return (await this._q(this.sb.from('guests').insert(row).select()))[0]; }
+  async deleteGuest(id) { await this._q(this.sb.from('guests').delete().eq('id', id)); }
   async history(id) { return this._q(this.sb.from('change_log').select('*').eq('guest_id', id).order('at', { ascending: false }).limit(30)); }
 
   async updateGroup(name, patch) { return (await this._q(this.sb.from('groups').update(patch).eq('name', name).select()))[0]; }
@@ -122,6 +123,7 @@ class DemoStore {
     this.db.guests.push(g); this._log(g.id, 'insert', { name: g.name }); this._save();
     return structuredClone(g);
   }
+  async deleteGuest(id) { this.db.guests = this.db.guests.filter((x) => x.id !== id); this._log(id, 'delete', {}); this._save(); }
   async history(id) { return this.db.log.filter((l) => l.guest_id === id).slice(0, 30); }
   async updateGroup(name, patch) {
     const gr = this.db.groups.find((x) => x.name === name);

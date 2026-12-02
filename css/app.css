@@ -132,3 +132,4 @@ table.sheet { border-collapse: separate; border-spacing: 0; font-size: 13px; tab
 .sheet tr.addrow input, .sheet tr.addrow select { padding: 6px 8px; margin: 0; font-size: 14px; border-radius: 8px; }
 .sheet tr.addrow th.nm { padding: 0 6px; }
 .sheet tr.addrow td.ck { color: var(--maroon); font-weight: 700; }
+.dangerzone { margin: 8px 0 24px; padding-top: 12px; border-top: 1px dashed var(--line); }
