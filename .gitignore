@@ -1,0 +1,7 @@
+# Never commit real guest data — this repository may be public.
+*PRIVATE*
+*.xlsx
+*.csv
+guests.seed.json
+node_modules/
+.DS_Store
