@@ -166,3 +166,10 @@ on conflict (name) do nothing;
 
 -- 9. First admin — CHANGE the email and name before running -------------
 -- insert into public.members (email, name, role) values ('you@example.com', 'Das', 'admin') on conflict do nothing;
+
+-- 10. Lock down helper functions (Supabase security advisor) -------------
+-- Trigger functions are never called directly; the membership checks are
+-- only needed by signed-in users inside the access rules.
+revoke execute on function public.guests_stamp(), public.guests_log() from public, anon, authenticated;
+revoke execute on function public.is_member(), public.is_admin() from public, anon;
+grant  execute on function public.is_member(), public.is_admin() to authenticated;
