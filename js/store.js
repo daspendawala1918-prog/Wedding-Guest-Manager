@@ -10,33 +10,42 @@ export async function createStore() {
   const wantDemo = new URLSearchParams(location.search).has('demo');
   if (!wantDemo && SUPABASE_URL && SUPABASE_ANON_KEY) {
     const { createClient } = await import(SUPABASE_JS);
-    return new SupabaseStore(createClient(SUPABASE_URL, SUPABASE_ANON_KEY));
+    return new SupabaseStore(createClient);
   }
   return new DemoStore();
 }
 
+// Access is a shared family passcode (no email sign-in). The passcode is checked by the
+// database on every request; it is kept in this browser so people type it only once.
+const ACCESS_KEY = 'wgm-access-v1';
+const asciiHeader = (s) => String(s || '').replace(/[^\x20-\x7E]/g, '').trim().slice(0, 60);
+
 class SupabaseStore {
-  constructor(sb) { this.sb = sb; this.demo = false; }
+  constructor(createClient) { this.createClient = createClient; this.demo = false; this.sb = null; this.access = null; }
 
-  async session() { const { data } = await this.sb.auth.getSession(); return data.session; }
-  onAuthChange(fn) { this.sb.auth.onAuthStateChange((event) => fn(event)); }
-  async sendLink(email) {
-    const { error } = await this.sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
-    if (error) throw error;
+  _connect(access) {
+    this.access = access;
+    this.sb = this.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { headers: { 'x-family-key': asciiHeader(access.code), 'x-editor-name': asciiHeader(access.name) || 'Family' } },
+    });
   }
-  async verifyCode(email, token) {
-    const { error } = await this.sb.auth.verifyOtp({ email, token, type: 'email' });
-    if (error) throw error;
+  async session() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(ACCESS_KEY)); } catch { /* storage unavailable */ }
+    if (!saved?.code) return null;
+    this._connect(saved);
+    return { user: { name: saved.name } };
   }
-  async signOut() { await this.sb.auth.signOut(); }
-
-  async me() {
-    const s = await this.session();
-    if (!s) return null;
-    const email = (s.user.email || '').toLowerCase();
-    const { data } = await this.sb.from('members').select('*').eq('email', email).maybeSingle();
-    return data ? { ...data, email } : { email, notMember: true };
+  onAuthChange() {}
+  async login(name, code) {
+    this._connect({ name, code });
+    const rows = await this._q(this.sb.from('groups').select('name').limit(1));
+    if (!rows.length) { this.sb = null; throw new Error('That passcode is not right. Check it and try again.'); }
+    try { localStorage.setItem(ACCESS_KEY, JSON.stringify({ name, code })); } catch { /* still works for this visit */ }
   }
+  async signOut() { try { localStorage.removeItem(ACCESS_KEY); } catch { /* ignore */ } location.reload(); }
+  async me() { return { email: this.access?.name || 'Family', name: this.access?.name || 'Family', role: 'editor' }; }
 
   async loadAll() {
     const groups = await this._q(this.sb.from('groups').select('*').order('sort'));
@@ -55,9 +64,9 @@ class SupabaseStore {
   async updateGroup(name, patch) { return (await this._q(this.sb.from('groups').update(patch).eq('name', name).select()))[0]; }
   async addGroup(row) { return (await this._q(this.sb.from('groups').insert(row).select()))[0]; }
 
-  async members() { return this._q(this.sb.from('members').select('*').order('name')); }
-  async addMember(row) { return (await this._q(this.sb.from('members').insert({ ...row, email: row.email.trim().toLowerCase() }).select()))[0]; }
-  async removeMember(email) { await this._q(this.sb.from('members').delete().eq('email', email)); }
+  async members() { return []; }
+  async addMember() { throw new Error('Not used with passcode access'); }
+  async removeMember() {}
 
   async _q(query) {
     const { data, error } = await query;
@@ -79,8 +88,7 @@ class DemoStore {
 
   async session() { return { user: { email: 'demo@example.com' } }; }
   onAuthChange() {}
-  async sendLink() {}
-  async verifyCode() {}
+  async login() {}
   async signOut() { try { localStorage.removeItem(this.key); } catch { /* ignore */ } location.reload(); }
   async me() { return { email: 'demo@example.com', name: 'Demo user', role: 'admin' }; }
   async loadAll() { return structuredClone({ groups: this.db.groups, guests: this.db.guests }); }

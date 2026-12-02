@@ -79,18 +79,17 @@ function renderLogin() {
   <div class="login">
     <h1>${esc(WEDDING.title)}</h1><p class="muted">${esc(WEDDING.subtitle)}</p>
     <form id="login" class="card">
-      <label>Your email<input type="email" name="email" required autocomplete="email" inputmode="email"></label>
-      <button class="btn primary">Email me a sign-in link</button>
-      <div id="codebox" hidden>
-        <p class="muted small">Open the link in the email on this device — or type the code from the email:</p>
-        <label>Code<input name="code" inputmode="numeric" autocomplete="one-time-code"></label>
-        <button type="button" id="verify" class="btn">Sign in with code</button>
-      </div>
+      <label>Your name<input name="name" required autocomplete="name" placeholder="So family can see who changed what"></label>
+      <label>Family passcode<input name="code" required autocomplete="current-password" autocapitalize="off" spellcheck="false"></label>
+      <button class="btn primary">Open the guest list</button>
+      <p class="muted small">You only need to do this once on this phone.</p>
     </form>
   </div>`;
   const f = document.getElementById('login');
-  f.onsubmit = (e) => { e.preventDefault(); act(async () => { await S.store.sendLink(f.email.value.trim()); document.getElementById('codebox').hidden = false; }, 'Email sent — check your inbox'); };
-  document.getElementById('verify').onclick = () => act(() => S.store.verifyCode(f.email.value.trim(), f.code.value.trim()));
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    act(async () => { await S.store.login(f.name.value.trim(), f.code.value.trim()); await start(); });
+  };
 }
 function renderNotMember() {
   $app.innerHTML = `<div class="login card"><h2>Not on the list yet</h2>
@@ -448,8 +447,8 @@ function more() {
     <li><a href="#/groups">Groups & subgroups</a></li>
     ${S.me?.role === 'admin' ? '<li><a href="#/members">Family members (who can sign in)</a></li>' : ''}
   </ul>
-  <p class="muted small">Signed in as ${esc(S.me?.name || '')} (${esc(S.me?.email || '')})</p>
-  <button class="btn" id="out">Sign out</button>`);
+  <p class="muted small">Using the app as ${esc(S.me?.name || '')}</p>
+  <button class="btn" id="out">Lock this phone</button>`);
   document.getElementById('out').onclick = () => S.store.signOut();
 }
 function groupsPage() {

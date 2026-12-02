@@ -3,7 +3,8 @@
 A small web app for the family to manage the guest list together: groups and subgroups, invited and expected counts, RSVPs, invitations, hotel and home stays, return gifts, event counts and a review queue for merging the old lists.
 
 - **Front end:** plain HTML, CSS and JavaScript in this folder. There is no build step, and Netlify serves the files as they are.
-- **Data and sign-in:** Supabase (Postgres). Only emails on the `members` list can see or change anything, and every change is logged with who made it.
+- **Data:** Supabase (Postgres).
+- **Access:** one shared family passcode, checked by the database on every request. Each person types their name once, and every change is logged under that name. The passcode is stored only in Supabase, never in this repository. To change it, run this in the Supabase SQL Editor: `update public.app_settings set family_passcode = 'new-code-here' where id = 1;`. Everyone will then need to enter the new passcode.
 - **Guest data is never stored in this repository.** It lives only in Supabase. `js/demo-data.js` holds made-up names for demo mode.
 
 ## One-time setup
@@ -19,7 +20,7 @@ A small web app for the family to manage the guest list together: groups and sub
 2. Paste the contents of `guest_import_PRIVATE.sql`. This file was shared in the chat; it is not in this repository.
 3. Click **Run**. It loads 584 entries: 461 Active, 118 To review and 5 On hold.
 
-### 3. Supabase: sign-in settings
+### 3. (Optional, not used now) Email sign-in settings
 1. Go to **Authentication → URL Configuration**.
 2. Set **Site URL** to your Netlify address, for example `https://your-site.netlify.app`, and add the same address under **Redirect URLs**.
 3. Optional: if you also want sign-in by typed code, go to **Authentication → Email Templates → Magic Link** and add `Your code: {{ .Token }}` to the email.
