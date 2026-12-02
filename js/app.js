@@ -3,15 +3,18 @@ import { WEDDING } from './config.js';
 import {
   RSVP, GUEST_TYPES, INVITATION, STATUSES, EVENTS,
   summarise, alerts, duplicateNameMap, effectiveExpected, giftPending, matchesSearch, mergePatch, toCSV, normName,
+  SORTS, sortGuests,
 } from './logic.js';
 
 // ---------------------------------------------------------------- state
 const S = {
   store: null, me: null, groups: [], guests: [], dup: new Map(),
-  f: { q: '', group: '', subgroup: '', status: 'Active', rsvp: '', attention: false },
+  f: { q: '', group: '', subgroup: '', status: 'Active', rsvp: '', attention: false, sort: savedSort() },
   reviewKind: 'all', busy: false,
 };
 const $app = document.getElementById('app');
+function savedSort() { try { return localStorage.getItem('wgm-sort') || 'group'; } catch { return 'group'; } }
+const groupOrder = () => new Map(S.groups.map((g) => [g.name, g.sort]));
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const n = (v) => (v === null || v === undefined || v === '' ? '' : v);
 const byId = (id) => S.guests.find((g) => g.id === id);
@@ -105,8 +108,8 @@ function route() {
   const params = new URLSearchParams(qs || '');
   const [page, id] = path.split('/');
   const pages = {
-    '': dashboard, guests, guest: () => guestForm(id), new: () => guestForm(null, params),
-    review, stays, invites, gifts, groups: groupsPage, members: membersPage, more,
+    '': dashboard, guests, guest: () => guestForm(id, params), new: () => guestForm(null, params),
+    review, stays, invites, gifts, groups: groupsPage, members: membersPage, more, newgroup: () => newGroupPage(params),
   };
   if (page === 'guests' && params.get('group') !== null) { S.f.group = params.get('group'); S.f.subgroup = ''; }
   (pages[page] || dashboard)();
@@ -146,13 +149,14 @@ function dashboard() {
       ${tile('Invitations pending', all.invitationPending)}
     </div>
     ${all.toReview + all.onHold + all.withChecks ? `<a class="card alert" href="#/review"><b>${all.toReview}</b> to review · <b>${all.onHold}</b> on hold · <b>${all.withChecks}</b> with checks →</a>` : ''}
-    <h2>Stays (expected people)</h2>
+    <h2>Stays (expected people) <a class="small" href="#/stays">open list →</a></h2>
     <div class="tiles">${tile('Local', all.local)}${tile('Hotel', all.hotel)}${tile('Home guests', all.home)}${tile('Outstation, no hotel', all.outstation)}</div>
     <h2>Return gifts</h2>
     <div class="tiles three">${tile('Planned', all.giftPlanned)}${tile('Given', all.giftGiven)}${tile('Pending', all.giftPending)}</div>
     <h2>Groups</h2>
     <div class="scroll"><table class="grid"><thead><tr><th>Group</th><th>Entries</th><th>Invited</th><th>Expected</th><th>Conf.</th><th>Review</th></tr></thead>
     <tbody>${rows}</tbody><tfoot><tr><td>Total</td><td>${all.entries}</td><td>${all.invited}</td><td>${all.expected}</td><td>${all.confirmed}</td><td>${all.toReview + all.onHold || ''}</td></tr></tfoot></table></div>
+    <p><a class="btn small" href="#/newgroup">＋ New main group</a></p>
     <h2>Event counts</h2><table class="grid"><tbody>${ev}</tbody></table>
     <p class="muted small">Only "Active" entries are counted. Declined guests stay in invited but not expected; "Do not invite" counts nowhere.</p>`);
 }
@@ -168,6 +172,7 @@ function filtered() {
     (!f.attention || alerts(g, S.dup).length || (g.checks || []).length) &&
     matchesSearch(g, f.q));
 }
+const sortedFiltered = () => sortGuests(filtered(), S.f.sort, groupOrder());
 function guests() {
   const f = S.f;
   const gr = groupOf(f.group);
@@ -177,7 +182,7 @@ function guests() {
     <div class="filters">
       <input id="q" type="search" placeholder="Search name, city, notes…" value="${esc(f.q)}">
       <div class="row">
-        <select id="fg">${opt(activeGroups().map((g) => g.name), f.group, 'All groups')}</select>
+        <select id="fg">${opt(activeGroups().map((g) => g.name), f.group, 'All groups')}<option value="__new">＋ New group…</option></select>
         ${subs.length ? `<select id="fs">${opt(subs, f.subgroup, 'All subgroups')}</select>` : ''}
       </div>
       <div class="row">
@@ -185,26 +190,34 @@ function guests() {
         <select id="fr">${opt(RSVP, f.rsvp, 'Any RSVP')}</select>
         <label class="chk"><input type="checkbox" id="fa" ${f.attention ? 'checked' : ''}>Needs attention</label>
       </div>
+      <div class="row"><label class="inline-label">Sort<select id="fso">${SORTS.map(([k, l]) => `<option value="${k}" ${k === f.sort ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     </div>
     <div class="row between"><span id="count" class="muted small"></span>
       <span><button class="btn small" id="csv">Download CSV</button> <a class="btn small primary" href="#/new${f.group ? '?group=' + encodeURIComponent(f.group) : ''}">+ Add</a></span></div>
     <ul id="list" class="list"></ul>`);
   const draw = () => {
-    const rows = filtered();
+    const rows = sortedFiltered();
     document.getElementById('count').textContent = `${rows.length} entries · ${summarise(rows).invited} invited`;
-    document.getElementById('list').innerHTML = rows.slice(0, 400).map(guestRow).join('') +
+    let last = null;
+    const withHeads = (g) => {
+      if (S.f.sort !== 'group' || g.group_name === last) return guestRow(g);
+      last = g.group_name;
+      return `<li class="sep">${esc(g.group_name)} <span class="muted">${rows.filter((x) => x.group_name === g.group_name).length}</span></li>` + guestRow(g);
+    };
+    document.getElementById('list').innerHTML = rows.slice(0, 400).map(withHeads).join('') +
       (rows.length > 400 ? `<li class="muted center">Showing 400 of ${rows.length} — search or filter to narrow down</li>` : '') +
       (!rows.length ? `<li class="muted center">No guests match.</li>` : '');
   };
   draw();
   const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
   on('q', 'input', (e) => { f.q = e.target.value; draw(); });
-  on('fg', 'change', (e) => { f.group = e.target.value; f.subgroup = ''; guests(); });
+  on('fg', 'change', (e) => { if (e.target.value === '__new') { location.hash = '#/newgroup'; return; } f.group = e.target.value; f.subgroup = ''; guests(); });
+  on('fso', 'change', (e) => { f.sort = e.target.value; try { localStorage.setItem('wgm-sort', f.sort); } catch { /* ignore */ } draw(); });
   on('fs', 'change', (e) => { f.subgroup = e.target.value; draw(); });
   on('fst', 'change', (e) => { f.status = e.target.value; draw(); });
   on('fr', 'change', (e) => { f.rsvp = e.target.value; draw(); });
   on('fa', 'change', (e) => { f.attention = e.target.checked; draw(); });
-  on('csv', 'click', () => download(`guests-${new Date().toISOString().slice(0, 10)}.csv`, toCSV(filtered())));
+  on('csv', 'click', () => download(`guests-${new Date().toISOString().slice(0, 10)}.csv`, toCSV(sortedFiltered())));
 }
 function guestRow(g) {
   const a = alerts(g, S.dup);
@@ -214,7 +227,7 @@ function guestRow(g) {
   return `<li class="${g.rsvp === 'Not attending' || g.rsvp === 'Do not invite' ? 'declined' : ''}"><a href="#/guest/${encodeURIComponent(g.id)}">
     <div class="nm">${esc(g.name)}${g.entry_type === 'Placeholder' ? ' <span class="chip">placeholder</span>' : ''}</div>
     <div class="meta">${esc(g.group_name)}${g.subgroup ? ' · ' + esc(g.subgroup) : ''}</div>
-    <div class="nums">${n(g.invited) === '' ? '–' : g.invited} inv · ${ex === null ? '?' : ex} exp ${rs}${st}${a.length || (g.checks || []).length ? `<span class="dot" title="${esc([...a, ...(g.checks || [])].join('; '))}">!</span>` : ''}</div>
+    <div class="nums">${n(g.invited) === '' ? '–' : g.invited} inv · ${ex === null ? '?' : ex} exp ${rs}${st}${isStay(g.guest_type) ? `<span class="chip stay">${g.guest_type === 'Hotel' ? '🏨' : '🏠'} ${esc(g.stay_name || 'stay not set')}</span>` : ''}${a.length || (g.checks || []).length ? `<span class="dot" title="${esc([...a, ...(g.checks || [])].join('; '))}">!</span>` : ''}</div>
   </a></li>`;
 }
 function download(name, text) {
@@ -241,7 +254,7 @@ async function guestForm(id, params) {
     <fieldset><legend>Guest</legend>
       <label>Name<input name="name" required value="${esc(n(g.name))}"></label>
       <div class="two">
-        <label>Group${sel('group_name', activeGroups().map((x) => x.name), g.group_name)}</label>
+        <label>Group <a class="small" href="#/newgroup?back=${isNew ? 'new' : 'guest/' + encodeURIComponent(g.id)}" id="newgrp-link">＋ new</a>${sel('group_name', activeGroups().map((x) => x.name), g.group_name)}</label>
         <label>Subgroup<input name="subgroup" list="subs" value="${esc(n(g.subgroup))}"><datalist id="subs">${(gr?.subgroups || []).map((s) => `<option value="${esc(s)}">`).join('')}</datalist></label>
       </div>
       <div class="two"><label>Status${sel('status', STATUSES, g.status)}</label><label>Entry${sel('entry_type', ['Guest', 'Placeholder'], g.entry_type)}</label></div>
@@ -250,19 +263,24 @@ async function guestForm(id, params) {
       <div class="two">${num('invited', 'Invited people')}${num('expected', 'Expected (blank = unknown)')}</div>
       <div class="two"><label>RSVP${sel('rsvp', RSVP, g.rsvp)}</label><label>Invitation${sel('invitation_status', INVITATION, g.invitation_status)}</label></div>
     </fieldset>
+    <fieldset id="stay"><legend>Stay & accommodation</legend>
+      <label>Where are they staying?${sel('guest_type', GUEST_TYPES, g.guest_type, '— not set —')}</label>
+      <div id="staybox" ${isStay(g.guest_type) ? '' : 'hidden'}>
+        <label><span id="staylabel">${g.guest_type === 'Home guest' ? 'Staying at whose home' : 'Hotel name'}</span>
+          <input name="stay_name" list="staylist" value="${esc(n(g.stay_name))}" placeholder="Pick from the list or type a new one"></label>
+        <datalist id="staylist">${stayNames().map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
+        <div class="two">${txt('check_in', 'Check-in', 'date')}${txt('check_out', 'Check-out', 'date')}</div>
+        <div class="two">${num('rooms', 'Rooms')}${txt('pickup', 'Pickup')}</div>
+        ${txt('arrival', 'Arrival details (train / flight, time)')}
+      </div>
+      <p class="small muted" id="stayhint" ${isStay(g.guest_type) ? 'hidden' : ''}>Choose <b>Hotel</b> or <b>Home guest</b> to enter where they stay, room and arrival details.</p>
+    </fieldset>
     <fieldset><legend>Contact</legend>
       ${txt('mobile', 'Mobile', 'tel')}
       ${g.source_phone && !g.mobile ? `<p class="small muted">Number found in old list: ${esc(g.source_phone)} <button type="button" class="btn small" id="usephone">Use it</button></p>` : ''}
       <div class="two">${txt('city', 'City / area')}${txt('invited_by', 'Invited by')}</div>
     </fieldset>
     <fieldset><legend>Events (people attending)</legend><div class="four">${EVENTS.map(([k, l]) => num(k, l)).join('')}</div></fieldset>
-    <fieldset><legend>Stay</legend>
-      <label>Guest type${sel('guest_type', GUEST_TYPES, g.guest_type, '—')}</label>
-      ${txt('stay_name', 'Hotel / home name')}
-      <div class="two">${txt('check_in', 'Check-in', 'date')}${txt('check_out', 'Check-out', 'date')}</div>
-      <div class="two">${num('rooms', 'Rooms')}${txt('pickup', 'Pickup')}</div>
-      ${txt('arrival', 'Arrival details')}
-    </fieldset>
     <fieldset><legend>Return gift</legend><div class="two">${num('gift_planned', 'Planned')}${num('gift_given', 'Given')}</div>
       <p class="small muted">Pending: ${giftPending(g)}</p></fieldset>
     <fieldset><legend>Notes</legend><textarea name="notes" rows="3">${esc(n(g.notes))}</textarea></fieldset>
@@ -279,6 +297,17 @@ async function guestForm(id, params) {
     const subs = groupOf(form.group_name.value)?.subgroups || [];
     document.getElementById('subs').innerHTML = subs.map((s) => `<option value="${esc(s)}">`).join('');
   });
+  form.guest_type.addEventListener('change', () => {
+    const on = isStay(form.guest_type.value);
+    document.getElementById('staybox').hidden = !on;
+    document.getElementById('stayhint').hidden = on;
+    document.getElementById('staylabel').textContent = form.guest_type.value === 'Home guest' ? 'Staying at whose home' : 'Hotel name';
+    if (on) form.stay_name.focus();
+  });
+  document.getElementById('newgrp-link').addEventListener('click', (e) => {
+    if (form.classList.contains('dirty') && !confirm('Leave without saving this guest?')) e.preventDefault();
+  });
+  if (location.hash.endsWith('#stay') || params?.get('focus') === 'stay') document.getElementById('stay').scrollIntoView();
   document.getElementById('usephone')?.addEventListener('click', () => { form.mobile.value = g.source_phone; form.classList.add('dirty'); });
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -306,6 +335,8 @@ async function guestForm(id, params) {
     }).catch(() => {});
   }
 }
+const isStay = (t) => t === 'Hotel' || t === 'Home guest';
+const stayNames = () => [...new Set(S.guests.map((g) => g.stay_name).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 const fmt = (v) => (v === null || v === undefined || v === '' ? '—' : Array.isArray(v) ? v.join(', ') || '—' : String(v));
 
 // ---------------------------------------------------------------- review
@@ -407,9 +438,16 @@ function stays() {
   const by = {};
   for (const g of rows) (by[g.stay_name || '— Not arranged yet'] ||= []).push(g);
   const keys = Object.keys(by).sort((a, b) => (a.startsWith('—') ? -1 : b.startsWith('—') ? 1 : a.localeCompare(b)));
-  shell('Hotel & home stays', keys.map((k) => `<h2>${esc(k)} <span class="muted small">${by[k].reduce((s, g) => s + (effectiveExpected(g) ?? 0), 0)} people${by[k].some((g) => g.rooms) ? ` · ${by[k].reduce((s, g) => s + (g.rooms || 0), 0)} rooms` : ''}</span></h2>
+  const finder = `<div class="card"><label>Set where a guest is staying<input id="sq" type="search" placeholder="Type a guest's name…"></label><ul id="sl" class="list mini"></ul></div>`;
+  shell('Hotel & home stays', finder + keys.map((k) => `<h2>${esc(k)} <span class="muted small">${by[k].length} ${by[k].length === 1 ? 'entry' : 'entries'} · ${by[k].reduce((s, g) => s + (effectiveExpected(g) ?? 0), 0)} expected${by[k].some((g) => g.rooms) ? ` · ${by[k].reduce((s, g) => s + (g.rooms || 0), 0)} rooms` : ''}</span></h2>
     <ul class="list">${by[k].map((g) => `<li><a href="#/guest/${encodeURIComponent(g.id)}"><div class="nm">${esc(g.name)} <span class="chip">${esc(g.guest_type)}</span></div>
-    <div class="meta">${[g.check_in && `In ${g.check_in}`, g.check_out && `Out ${g.check_out}`, g.arrival, g.pickup && `Pickup: ${g.pickup}`].filter(Boolean).map(esc).join(' · ') || 'No dates yet'}</div></a></li>`).join('')}</ul>`).join('') || '<p class="muted">No hotel or home guests yet. Set "Guest type" on a guest to add them here.</p>', { back: '#/more' });
+    <div class="meta">${[g.check_in && `In ${g.check_in}`, g.check_out && `Out ${g.check_out}`, g.arrival, g.pickup && `Pickup: ${g.pickup}`].filter(Boolean).map(esc).join(' · ') || 'No dates yet'}</div></a></li>`).join('')}</ul>`).join('') || '<p class="muted">No hotel or home guests yet. Search a guest above, or open any guest and choose Hotel or Home guest under "Stay & accommodation".</p>', { back: '#/more' });
+  const sq = document.getElementById('sq');
+  sq.oninput = () => {
+    const q = sq.value.trim();
+    document.getElementById('sl').innerHTML = q ? S.guests.filter((g) => g.status !== 'Removed' && matchesSearch(g, q)).slice(0, 8)
+      .map((g) => `<li><a class="btn small" href="#/guest/${encodeURIComponent(g.id)}?focus=stay">${esc(g.name)} · ${esc(g.group_name)}</a></li>`).join('') : '';
+  };
 }
 function invites() {
   const rows = S.guests.filter((g) => g.status === 'Active' && g.rsvp !== 'Do not invite');
@@ -460,19 +498,48 @@ function groupsPage() {
       <div class="row between"><label class="chk"><input type="checkbox" name="active" ${gr.active ? 'checked' : ''}>Active</label>
       <span class="muted small">${S.guests.filter((g) => g.group_name === gr.name && g.status !== 'Removed').length} guests</span><button class="btn small primary">Save</button></div>
     </form>`).join('')}
-    <form class="card" id="newgrp"><label>New group name<input name="name" required></label><button class="btn primary">Add group</button></form>`, { back: '#/more' });
+    <p><a class="btn primary" href="#/newgroup?back=groups">＋ New main group</a></p>`, { back: '#/more' });
   document.querySelectorAll('form.grp').forEach((f) => (f.onsubmit = (e) => {
     e.preventDefault();
     const patch = { name: f.name.value.trim(), sort: Number(f.sort.value) || 100, active: f.active.checked, subgroups: f.subgroups.value.split('\n').map((s) => s.trim()).filter(Boolean) };
     act(async () => { await S.store.updateGroup(f.dataset.name, patch); await reload(); groupsPage(); }, 'Group saved');
   }));
-  document.getElementById('newgrp').onsubmit = (e) => {
+}
+function newGroupPage(params) {
+  const back = params?.get('back');
+  const backHash = back ? '#/' + back : '#/guests';
+  shell('New main group', `
+    <form class="form" id="ng">
+      <fieldset><legend>Group</legend>
+        <label>Group name<input name="name" required placeholder="e.g. ASIS Teachers, Kaveri's side guests…"></label>
+        <label>Subgroups (optional, one per line)<textarea name="subgroups" rows="4" placeholder="Close friends&#10;Office&#10;Other"></textarea></label>
+        <label>Show after<select name="after">${activeGroups().map((g, i, a) => `<option value="${g.sort}" ${i === a.length - 1 ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>
+      </fieldset>
+      <p class="small muted">The group appears straight away in the Guests filter, the guest form and the Home totals.</p>
+      <div class="savebar"><button class="btn primary">Create group</button></div>
+    </form>`, { back: backHash });
+  const f = document.getElementById('ng');
+  f.name.focus();
+  f.onsubmit = (e) => {
     e.preventDefault();
-    const name = e.target.name.value.trim();
-    if (S.groups.some((g) => normName(g.name) === normName(name))) return toast('That group already exists', true);
-    act(async () => { await S.store.addGroup({ name, sort: Math.max(0, ...S.groups.map((g) => g.sort)) + 1, active: true, subgroups: [] }); await reload(); groupsPage(); }, 'Group added');
+    const name = f.name.value.trim().replace(/\s+/g, ' ');
+    if (!name) return;
+    if (S.groups.some((g) => normName(g.name) === normName(name))) return toast('A group with that name already exists', true);
+    const after = Number(f.after.value);
+    act(async () => {
+      // make room: shift later groups down by one so the new group sits right after the chosen one
+      for (const g of S.groups.filter((x) => x.sort > after).sort((a, b) => b.sort - a.sort)) await S.store.updateGroup(g.name, { sort: g.sort + 1 });
+      await S.store.addGroup({ name, sort: after + 1, active: true, subgroups: f.subgroups.value.split('\n').map((x) => x.trim()).filter(Boolean) });
+      await reload();
+      if (back === 'new') { location.hash = '#/new?group=' + encodeURIComponent(name); return; }
+      if (back && back.startsWith('guest')) { location.hash = backHash; return; }
+      if (back === 'groups') { location.hash = '#/groups'; return; }
+      S.f.group = name; S.f.subgroup = ''; S.f.status = 'All';
+      location.hash = '#/guests';
+    }, `Group "${name}" created`);
   };
 }
+
 async function membersPage() {
   if (S.me?.role !== 'admin') return more();
   const list = await S.store.members();

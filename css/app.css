@@ -78,3 +78,10 @@ ul.cards .card > div { margin-top: 4px; }
 .toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); background: #2b2124; color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 20; font-size: 14px; max-width: 90vw; }
 .toast.bad { background: #a3202f; }
 details summary { cursor: pointer; font-weight: 600; }
+
+.chip.stay { background: #e6eefb; }
+.list li.sep { background: #f3ebe3; padding: 6px 12px; font-weight: 700; font-size: 13px; color: var(--maroon-d); position: sticky; top: 46px; z-index: 1; }
+.inline-label { display: flex; align-items: center; gap: 8px; flex: 1; font-size: 13px; }
+.inline-label select { margin-top: 0; }
+h2 a.small { font-weight: 400; margin-left: 6px; }
+label a.small { font-weight: 400; margin-left: 4px; }

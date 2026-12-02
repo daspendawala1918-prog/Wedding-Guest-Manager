@@ -138,3 +138,30 @@ export function toCSV(guests) {
   };
   return [cols.join(','), ...guests.map((g) => cols.map((c) => esc(g[c])).join(','))].join('\n');
 }
+
+export const SORTS = [
+  ['group', 'Group order'],
+  ['az', 'Name A → Z'],
+  ['za', 'Name Z → A'],
+  ['invited', 'Most invited first'],
+  ['rsvp', 'RSVP status'],
+  ['invitation', 'Invitation pending first'],
+  ['updated', 'Recently edited'],
+];
+const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'en', { sensitivity: 'base', numeric: true });
+const RSVP_ORDER = ['Confirmed', 'Likely attending', 'Awaiting response', 'Not contacted', 'Not attending', 'Do not invite'];
+
+/** Returns a new, sorted array. `groupOrder` maps group name -> position. */
+export function sortGuests(list, mode, groupOrder = new Map()) {
+  const g = (x) => groupOrder.get(x.group_name) ?? 999;
+  const cmp = {
+    az: byName,
+    za: (a, b) => byName(b, a),
+    invited: (a, b) => (num(b.invited) ?? -1) - (num(a.invited) ?? -1) || byName(a, b),
+    rsvp: (a, b) => RSVP_ORDER.indexOf(a.rsvp) - RSVP_ORDER.indexOf(b.rsvp) || byName(a, b),
+    invitation: (a, b) => (a.invitation_status === 'Pending' ? 0 : 1) - (b.invitation_status === 'Pending' ? 0 : 1) || g(a) - g(b) || byName(a, b),
+    updated: (a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')) || byName(a, b),
+    group: (a, b) => g(a) - g(b) || String(a.subgroup || '').localeCompare(String(b.subgroup || '')) || byName(a, b),
+  }[mode] || byName;
+  return [...list].sort(cmp);
+}

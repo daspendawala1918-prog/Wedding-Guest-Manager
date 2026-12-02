@@ -77,3 +77,15 @@ test('csv escapes commas and formula-looking text', () => {
 test('search across manav names', () => {
   assert.ok(matchesSearch(g({ name: 'Sunil bhai', manav_names: ['SUNILBHAI PARIKH'] }), 'parikh'));
 });
+
+import { sortGuests } from '../js/logic.js';
+test('sorts by name ignoring case, and by group order', () => {
+  const rows = [{ name: 'bharat', group_name: 'B' }, { name: 'Amit', group_name: 'B' }, { name: 'Chetan', group_name: 'A' }];
+  assert.deepEqual(sortGuests(rows, 'az').map((r) => r.name), ['Amit', 'bharat', 'Chetan']);
+  assert.deepEqual(sortGuests(rows, 'za').map((r) => r.name), ['Chetan', 'bharat', 'Amit']);
+  assert.deepEqual(sortGuests(rows, 'group', new Map([['A', 1], ['B', 2]])).map((r) => r.name), ['Chetan', 'Amit', 'bharat']);
+});
+test('most invited first puts unknown counts last', () => {
+  const rows = [{ name: 'A', invited: null }, { name: 'B', invited: 5 }, { name: 'C', invited: 2 }];
+  assert.deepEqual(sortGuests(rows, 'invited').map((r) => r.name), ['B', 'C', 'A']);
+});
