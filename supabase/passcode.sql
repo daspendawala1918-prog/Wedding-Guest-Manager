@@ -12,7 +12,7 @@ create or replace function public.has_passcode() returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (
     select 1 from public.app_settings s
-    where length(s.family_passcode) >= 8
+    where length(s.family_passcode) >= 6
       and s.family_passcode = coalesce(current_setting('request.headers', true)::json ->> 'x-family-key', '')
   );
 $$;
