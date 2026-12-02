@@ -22,6 +22,7 @@ const groupOf = (name) => S.groups.find((g) => g.name === name);
 const activeGroups = () => S.groups.filter((g) => g.active).sort((a, b) => a.sort - b.sort);
 
 function toast(msg, bad) {
+  document.querySelectorAll('.toast').forEach((x) => x.remove());
   const t = document.createElement('div');
   t.className = 'toast' + (bad ? ' bad' : '');
   t.textContent = msg;
@@ -351,6 +352,16 @@ function drawSheet(rows) {
   const sortKey = String(S.f.sort).startsWith('col:') ? S.f.sort.split(':')[1] : '';
   const arrow = (k) => (k === sortKey ? (S.f.sort.endsWith('desc') ? ' ↓' : ' ↑') : '');
   const allPicked = rows.length && rows.every((g) => S.sel.has(g.id));
+  // rows added with quick add stay pinned at the top for this visit, whatever the sort or filter
+  const pinned = (S.justAdded || []).map(byId).filter((g) => g && g.status !== 'Removed');
+  const pinnedIds = new Set(pinned.map((g) => g.id));
+  rows = rows.filter((g) => !pinnedIds.has(g.id));
+  const qaGroup = S.f.group || pref('wgm-qa-group', '') || activeGroups()[0]?.name;
+  const addRow = `<tr class="addrow"><td class="ck">＋</td>
+    <th class="nm"><input id="qa-name" placeholder="New guest name ⏎" autocomplete="off" enterkeyhint="done"></th>
+    <td colspan="${Math.min(2, cols.length)}"><select id="qa-group" aria-label="Group for new guest">${activeGroups().map((x) => `<option ${x.name === qaGroup ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></td>
+    ${cols.length > 2 ? `<td colspan="${cols.length - 2}" class="muted small">Quick add${S.f.subgroup ? ` · subgroup ${esc(S.f.subgroup)}` : ''} — fill the other cells after</td>` : ''}</tr>`;
+  const pinnedRows = pinned.length ? `<tr class="sep"><td class="ck"></td><th class="nm">Just added <span class="muted">${pinned.length}</span></th><td colspan="${cols.length}"></td></tr>` + pinned.map(gridRow).join('') : '';
   let last = null;
   const body = rows.map((g) => {
     let head = '';
@@ -365,7 +376,33 @@ function drawSheet(rows) {
     <thead><tr><th class="ck"><input type="checkbox" id="pickall" ${allPicked ? 'checked' : ''} aria-label="Select all shown"></th>
       <th class="nm sortable" data-sort="name">Name${arrow('name')}</th>
       ${cols.map((c) => `<th class="sortable ${c.t === 'int' || c.t === 'bool' ? 'num' : ''}" data-sort="${c.k}" title="${esc(c.title || c.l)}">${esc(c.l)}${arrow(c.k)}</th>`).join('')}</tr></thead>
-    <tbody>${body || `<tr><td colspan="${cols.length + 2}" class="muted center">No guests match.</td></tr>`}</tbody>`;
+    <tbody>${addRow}${pinnedRows}${body || (pinned.length ? '' : `<tr><td colspan="${cols.length + 2}" class="muted center">No guests match.</td></tr>`)}</tbody>`;
+  wireQuickAdd();
+}
+
+function wireQuickAdd() {
+  const inp = document.getElementById('qa-name');
+  const grp = document.getElementById('qa-group');
+  if (!inp) return;
+  grp.onchange = () => setPref('wgm-qa-group', grp.value);
+  inp.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const name = inp.value.trim().replace(/\s+/g, ' ');
+    if (!name) return;
+    const group_name = grp.value;
+    const subgroup = S.f.subgroup && S.f.group === group_name ? S.f.subgroup : null;
+    const same = S.guests.some((g) => g.status !== 'Removed' && normName(g.name) === normName(name));
+    inp.disabled = true;
+    act(async () => {
+      const g = await S.store.addGuest({ name, group_name, subgroup, status: 'Active', entry_type: 'Guest', rsvp: 'Not contacted', invitation_status: 'Pending' });
+      replaceGuest(g);
+      S.justAdded = [g.id, ...(S.justAdded || [])];
+      setPref('wgm-qa-group', group_name);
+      S.redrawGuests();
+      document.getElementById('qa-name')?.focus();
+    }, same ? `Added "${name}" — a guest with the same name already exists` : `Added "${name}"`).finally(() => { const i = document.getElementById('qa-name'); if (i) i.disabled = false; });
+  });
 }
 
 function redrawRow(id) {
